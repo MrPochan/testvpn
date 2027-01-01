@@ -5,6 +5,7 @@ import argparse
 import base64
 import html
 import json
+import re
 import shutil
 import socket
 import statistics
@@ -224,15 +225,18 @@ def subscription(args):
         if (urlsplit(url).scheme != "https" or not urlsplit(url).hostname
                 or any(c.isspace() or c in '"\\' for c in url)):
             raise ValueError("Требуется корректная HTTPS-ссылка")
+        version = args.happ_version
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version):
+            raise ValueError("Укажите версию Happ в формате X.Y.Z через --happ-version.")
         hwid = uuid.uuid4().hex
         original = urlsplit(url)
         for _ in range(6):
             result = subprocess.run(
                 ["curl", "-q", "--silent", "--fail", 
                  "--proto", "=https", "--max-time", "25",
-                 "--max-filesize", str(LIMIT), "--user-agent", "Happ",
+                 "--max-filesize", str(LIMIT), "--user-agent", f"Happ/{version}",
                  "--write-out", "\n%{http_code} %{http_connect} %{redirect_url}", "--config", "-"],
-                input=f'url = "{url}"\nheader = "x-hwid: {hwid}"\n'.encode(), capture_output=True)
+                input=f'url = "{url}"\nheader = "x-hwid: {hwid}"\nheader = "x-app-version: {version}"\n'.encode(), capture_output=True)
             data, _, codes = result.stdout.rpartition(b"\n")
             http, _, remainder = codes.decode("ascii", errors="replace").partition(" ")
             proxy, _, redirect = remainder.partition(" ")
@@ -269,6 +273,7 @@ def main():
     parser.add_argument("--subscription-file", type=Path)
     parser.add_argument("--output", type=Path, default=Path("report.html"))
     parser.add_argument("--xray", default="xray")
+    parser.add_argument("--happ-version", default="3.0.0", help="Версия Happ для запроса подписки")
     parser.add_argument("--timeout", type=int, default=15, help="Секунд на один HTTPS-запрос")
     args = parser.parse_args()
     xray = shutil.which(args.xray)
