@@ -11,6 +11,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -223,20 +224,35 @@ def subscription(args):
         if (urlsplit(url).scheme != "https" or not urlsplit(url).hostname
                 or any(c.isspace() or c in '"\\' for c in url)):
             raise ValueError("Требуется корректная HTTPS-ссылка")
-        result = subprocess.run(
-            ["curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "5",
-             "--proto", "=https", "--proto-redir", "=https", "--max-time", "25",
-             "--max-filesize", str(LIMIT), "--user-agent", "v2rayN",
-             "--write-out", "\n%{http_code} %{http_connect}", "--config", "-"],
-            input=f'url = "{url}"\n'.encode(), capture_output=True)
-        data, _, codes = result.stdout.rpartition(b"\n")
-        http, _, proxy = codes.decode("ascii", errors="replace").partition(" ")
-        if proxy.isdecimal() and int(proxy) >= 400:
-            raise ValueError(f"Прокси отклонил запрос подписки (HTTP {proxy}).")
-        if http.isdecimal() and int(http) >= 400:
-            raise ValueError(f"Сервер подписки вернул HTTP {http}. Проверьте ссылку и доступ с этого сервера.")
-        if result.returncode:
-            raise ValueError(f"Не удалось загрузить подписку (curl {result.returncode})")
+        hwid = uuid.uuid4().hex
+        original = urlsplit(url)
+        for _ in range(6):
+            result = subprocess.run(
+                ["curl", "-q", "--silent", "--fail", 
+                 "--proto", "=https", "--max-time", "25",
+                 "--max-filesize", str(LIMIT), "--user-agent", "Happ",
+                 "--write-out", "\n%{http_code} %{http_connect} %{redirect_url}", "--config", "-"],
+                input=f'url = "{url}"\nheader = "x-hwid: {hwid}"\n'.encode(), capture_output=True)
+            data, _, codes = result.stdout.rpartition(b"\n")
+            http, _, remainder = codes.decode("ascii", errors="replace").partition(" ")
+            proxy, _, redirect = remainder.partition(" ")
+            if proxy.isdecimal() and int(proxy) >= 400:
+                raise ValueError(f"Прокси отклонил запрос подписки (HTTP {proxy}).")
+            if http.isdecimal() and int(http) >= 400:
+                raise ValueError(f"Сервер подписки вернул HTTP {http}. Проверьте ссылку и доступ с этого сервера.")
+            if result.returncode:
+                raise ValueError(f"Не удалось загрузить подписку (curl {result.returncode})")
+            if http not in {"301", "302", "303", "307", "308"}:
+                break
+            target = urlsplit(redirect)
+            if (target.scheme != "https" or target.hostname != original.hostname
+                    or (target.port or 443) != (original.port or 443)
+                    or target.username is not None
+                    or any(c.isspace() or c in '"\\' for c in redirect)):
+                raise ValueError("Подписка перенаправляет запрос на другой адрес. Введите конечную HTTPS-ссылку.")
+            url = redirect
+        else:
+            raise ValueError("Слишком много переадресаций подписки.")
     if len(data) > LIMIT:
         raise ValueError("Подписка превышает 2 МБ")
     body = data.decode("utf-8-sig").strip()
