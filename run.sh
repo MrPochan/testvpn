@@ -2,15 +2,29 @@
 set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+if (( EUID == 0 )); then
+    printf 'Запустите тестер от обычного пользователя без sudo.\n' >&2
+    exit 1
+fi
+
+if [[ ${1:-} == --help || ${1:-} == -h ]] && command -v python3 >/dev/null; then
     exec python3 "$project/vpn_check.py" "$@"
 fi
+missing=()
 for dependency in python3 curl; do
     if ! command -v "$dependency" >/dev/null; then
-        printf 'Установите %s. На Debian/Ubuntu: sudo apt install python3 curl\n' "$dependency" >&2
-        exit 1
+        missing+=("$dependency")
     fi
 done
+if (( ${#missing[@]} )); then
+    if command -v apt-get >/dev/null && command -v sudo >/dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y -- "${missing[@]}"
+    else
+        printf 'Установите зависимости: %s\n' "${missing[*]}" >&2
+        exit 1
+    fi
+fi
 
 xray=$(command -v xray || true)
 if [[ -z "$xray" ]]; then
