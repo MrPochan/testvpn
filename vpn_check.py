@@ -3,7 +3,6 @@
 
 import argparse
 import base64
-import getpass
 import html
 import json
 import shutil
@@ -220,17 +219,24 @@ def subscription(args):
         with args.subscription_file.open("rb") as source:
             data = source.read(LIMIT + 1)
     else:
-        url = getpass.getpass("HTTPS-ссылка подписки: ").strip()
+        url = input("HTTPS-ссылка подписки: ").strip()
         if (urlsplit(url).scheme != "https" or not urlsplit(url).hostname
                 or any(c.isspace() or c in '"\\' for c in url)):
             raise ValueError("Требуется корректная HTTPS-ссылка")
         result = subprocess.run(
-            ["curl", "-q", "--silent", "--fail", "--proto", "=https", "--max-time", "25",
+            ["curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "5",
+             "--proto", "=https", "--proto-redir", "=https", "--max-time", "25",
              "--max-filesize", str(LIMIT), "--user-agent", "v2rayN",
-             "--config", "-"], input=f'url = "{url}"\n'.encode(), capture_output=True)
+             "--write-out", "\n%{http_code} %{http_connect}", "--config", "-"],
+            input=f'url = "{url}"\n'.encode(), capture_output=True)
+        data, _, codes = result.stdout.rpartition(b"\n")
+        http, _, proxy = codes.decode("ascii", errors="replace").partition(" ")
+        if proxy.isdecimal() and int(proxy) >= 400:
+            raise ValueError(f"Прокси отклонил запрос подписки (HTTP {proxy}).")
+        if http.isdecimal() and int(http) >= 400:
+            raise ValueError(f"Сервер подписки вернул HTTP {http}. Проверьте ссылку и доступ с этого сервера.")
         if result.returncode:
             raise ValueError(f"Не удалось загрузить подписку (curl {result.returncode})")
-        data = result.stdout
     if len(data) > LIMIT:
         raise ValueError("Подписка превышает 2 МБ")
     body = data.decode("utf-8-sig").strip()
