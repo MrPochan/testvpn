@@ -62,6 +62,23 @@ class ConfigTests(unittest.TestCase):
             self.assertIn(b"Authorization: Bearer test-token", curl.call_args.kwargs["input"])
             self.assertNotIn("test-token", curl.call_args.args[0])
 
+    def test_happ_profile_requires_registered_hwid(self):
+        with patch("vpn_config.public_ips", return_value=["8.8.8.8"]), patch(
+            "vpn_config.subprocess.run", return_value=CompletedProcess([], 0, b"example\n200")
+        ) as curl:
+            with self.assertRaisesRegex(ValueError, "HWID"):
+                request_subscription("https://example.net/export", happ_version="3.1.2")
+            with self.assertRaisesRegex(ValueError, "HWID"):
+                request_subscription("https://example.net/export", happ_version="3.1.2",
+                                     hwid="invalid\nheader")
+            curl.assert_not_called()
+            self.assertEqual(request_subscription("https://example.net/export", happ_version="3.1.2",
+                                                  hwid="registered-test-device"), b"example")
+            self.assertIn("Happ/3.1.2", curl.call_args.args[0])
+            self.assertIn(b"X-App-Version: 3.1.2", curl.call_args.kwargs["input"])
+            self.assertIn(b"X-HWID: registered-test-device", curl.call_args.kwargs["input"])
+            self.assertNotIn("registered-test-device", curl.call_args.args[0])
+
     def test_redact_and_no_source_in_exports(self):
         source = {"remarks": "test-key <script>", "outbounds": [config()]}
         name = parse(json.dumps(source).encode())[0].name

@@ -318,6 +318,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--subscription-file", type=Path, help="Локальный TXT или JSON")
     parser.add_argument("--authorized-export", action="store_true", help="Запросить Bearer-токен админки")
+    parser.add_argument("--happ-version", help="Версия Happ; запросить зарегистрированный HWID")
     parser.add_argument("--mode", choices=["quick", "extended", "latency"])
     parser.add_argument("--sample", choices=["five", "all"], help="Выборка расширенного режима")
     parser.add_argument("--workers", type=int, default=4)
@@ -338,7 +339,8 @@ def main():
         else:
             url = input("HTTPS-ссылка подписки или экспорта: ").strip()
             token = getpass.getpass("Bearer-токен: ") if args.authorized_export else ""
-            data = request_subscription(url, token)
+            hwid = getpass.getpass("Зарегистрированный HWID: ").strip() if args.happ_version else None
+            data = request_subscription(url, token, happ_version=args.happ_version, hwid=hwid)
         groups = parse(data)
         if not groups:
             raise ValueError("Нет конфигураций для отчёта")

@@ -82,7 +82,7 @@ def public_ips(host, port):
     return [str(ip) for ip in sorted(addresses, key=lambda ip: ip.version)]
 
 
-def request_subscription(url, token=""):
+def request_subscription(url, token="", *, happ_version=None, hwid=None):
     try:
         parsed = urlsplit(url)
         port = parsed.port or 443
@@ -94,15 +94,27 @@ def request_subscription(url, token=""):
         raise ValueError("Требуется корректная HTTPS-ссылка")
     if token and not re.fullmatch(r"[!-~]{1,4096}", token):
         raise ValueError("Недопустимый формат Bearer-токена")
+    user_agent = "TestVPN/1.0"
+    if happ_version is not None:
+        if not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}", happ_version):
+            raise ValueError("Укажите версию Happ в формате X.Y.Z.")
+        if not hwid or not re.fullmatch(r"[!-~]{1,256}", hwid):
+            raise ValueError("Введите зарегистрированный HWID без пробелов.")
+        user_agent = f"Happ/{happ_version}"
+    elif hwid is not None:
+        raise ValueError("Укажите версию Happ для передачи HWID.")
     addresses = public_ips(host, port)
     resolved = ",".join(f"[{ip}]" if ":" in ip else ip for ip in addresses)
     directives = f"url = {json.dumps(url, ensure_ascii=False)}\n"
     if token:
         directives += f"header = {json.dumps('Authorization: Bearer ' + token)}\n"
+    if happ_version is not None:
+        directives += f"header = {json.dumps('X-HWID: ' + hwid)}\n"
+        directives += f"header = {json.dumps('X-App-Version: ' + happ_version)}\n"
     result = subprocess.run(
         ["curl", "-q", "--silent", "--noproxy", "*", "--proto", "=https",
          "--resolve", f"{host}:{port}:{resolved}", "--globoff", "--connect-timeout", "10",
-         "--max-time", "20", "--max-filesize", str(LIMIT), "--user-agent", "TestVPN/1.0",
+         "--max-time", "20", "--max-filesize", str(LIMIT), "--user-agent", user_agent,
          "--write-out", "\n%{http_code}", "--config", "-"],
         input=directives.encode(), capture_output=True, timeout=22)
     data, _, code = result.stdout.rpartition(b"\n")
